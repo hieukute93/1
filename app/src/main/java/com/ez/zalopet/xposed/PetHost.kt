@@ -91,6 +91,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     /** Single tap: pet the pet (stage "pet", +1 affection). */
     private val pendingTapRunnable = Runnable {
         if (disposed || dragging || longFired) return@Runnable
+        PetLog.i("single-tap: pet")
         handlePet()
     }
 
@@ -198,6 +199,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
         PetEventBus.register(this)
         applyState(initial)
+        PetLog.i("gestures v3: 1tap=pet, 2tap=travel, hold=open app")
         handler.postDelayed(autoRunnable, 3500L)
     }
 
@@ -634,7 +636,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     companion object {
         private const val BASE_URL = "https://zalopet.local/"
         private const val HOLD_MS = 500L
-        private const val DOUBLE_TAP_MS = 300L
+        private const val DOUBLE_TAP_MS = 350L
 
         /** Stickers used for the double-tap travel. */
         private val TRAVEL_STAGES = listOf("teleport", "run", "fly", "walk")
