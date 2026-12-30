@@ -2,3 +2,6 @@
 -keep class com.ez.zalopet.shared.** { *; }
 -keep class com.ez.zalopet.PetConfigProvider { *; }
 -keep class com.ez.zalopet.MainActivity { public boolean isModuleActive(); }
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
+-dontwarn de.robv.android.xposed.**
+-keep interface de.robv.android.xposed.** { *; }
