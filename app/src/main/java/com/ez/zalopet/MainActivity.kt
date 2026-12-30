@@ -199,9 +199,9 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(enabledSwitch)
 
-        // Long-press pet inside Zalo -> open the ZaloPet app (toggle)
+        // Long-press pet inside Zalo -> open the ZaloPet app instead of the menu (toggle)
         holdOpenSwitch = Switch(this).apply {
-            text = "Giữ lâu pet để mở app ZaloPet"
+            text = "Giữ lâu để mở app ZaloPet (tắt = menu tương tác)"
             textSize = 15f
             setTextColor(textColor)
             setPadding(0, dp(4), 0, 0)
@@ -328,7 +328,8 @@ class MainActivity : AppCompatActivity() {
                 append("Cách dùng\n")
                 append("• Root: cài LSPosed/Vector, bật module ZaloPet, chọn phạm vi Zalo (com.zing.zalo).\n")
                 append("• Không root: dùng LSPatch/NPatch (manager mode, signature bypass Lv3) hoặc Morphe rồi chọn Zalo.\n")
-                append("• Trong Zalo: pet tự diễn các động tác (gõ, nghĩ, xong, vuốt, gag) và phản ứng khi bạn gõ/gửi tin; kéo để dời chỗ, giữ lâu ~0.5s để mở app ZaloPet (tắt được trong cài đặt).\n")
+                append("• Trong Zalo: pet tự diễn các động tác (gõ, nghĩ, xong, vuốt, gag) và phản ứng khi bạn gõ/gửi tin.\n")
+                append("• Chạm pet = vuốt ve (rồi pet tự đi sang chỗ khác); nhấn đôi = mở app ZaloPet; nhấn giữ = menu tương tác (hoặc mở app nếu bật tùy chọn); kéo = dời chỗ.\n")
                 append("• Pet tự phản ứng khi bạn gõ chữ trong Zalo (typing) và khi gửi tin (done).\n")
                 append("• Linh vật & chuyển động: KuroLab (chỉ dùng cá nhân, không phân phối lại sticker).")
             }
@@ -373,7 +374,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         holdOpenSwitch.setOnCheckedChangeListener(null)
-        holdOpenSwitch.isChecked = snap.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, true)
+        holdOpenSwitch.isChecked = snap.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, false)
         holdOpenSwitch.setOnCheckedChangeListener { _, checked ->
             PetStore.apply(PetStore.prefs(this), Bundle().apply {
                 putBoolean(PetProtocol.KEY_HOLD_TO_OPEN, checked)

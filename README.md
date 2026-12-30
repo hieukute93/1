@@ -14,7 +14,12 @@ Linh vật & chuyển động SVG: [DatNguyen0909/KuroLab](https://github.com/Da
 - **Phản ứng theo hành vi trong Zalo**:
   - đang gõ tin nhắn → `typing`
   - xoá trắng ô nhập sau khi gõ (gửi tin) → `done`
-- **Tự hành động trong Zalo**: sau khi pet gắn vào Zalo, một vòng lặp tự động lần lượt diễn các động tác có sẵn trong app (`typing`, `thinking`, `done`, `pet`, `action`) mỗi 4–10 giây, không trùng động tác liền trước, rồi quay về `idle`. Người dùng trong Zalo: **kéo thả** để dời pet, **giữ lâu ~0.5s** để mở app ZaloPet (có thể tắt bằng tùy chọn "Giữ lâu pet để mở app ZaloPet").
+- **Tự hành động trong Zalo**: sau khi pet gắn vào Zalo, một vòng lặp tự động lần lượt diễn các động tác có sẵn trong app (`typing`, `thinking`, `done`, `pet`, `action`) mỗi 4–10 giây, không trùng động tác liền trước, rồi quay về `idle`.
+- **Tương tác trong Zalo** (chạm vào pet):
+  - Chạm (tap) → vuốt ve: pet diễn `pet`, ♥ +1, rồi **tự đi (trượt + nhún) sang chỗ khác** để bạn tương tác tiếp ở vị trí mới (sticker KuroLab không có frame đi bộ nên dùng animation trượt thay thế).
+  - Nhấn đôi (double-tap) → mở app ZaloPet.
+  - Nhấn giữ ~0.5s → menu tương tác: Cho ăn / Vuốt ve / Biểu diễn / Đổi linh vật / Mở cài đặt / Ẩn pet. Nếu bật cài đặt **"Giữ lâu để mở app ZaloPet"** thì nhấn giữ mở app thay cho menu.
+  - Kéo để di chuyển, thả tay tự bám mép trái/phải, tránh thanh điều hướng và cutout.
 - **Nuôi pet** (thao tác trong app ZaloPet):
   - `Lv` tăng theo hảo cảm (25 ♥ / cấp).
   - Cho ăn (+5 ♥, hồi no, cooldown 20 phút); độ đói giảm 15%/giờ từ lần ăn gần nhất.
@@ -56,7 +61,7 @@ app/src/main/java/com/ez/zalopet/
   xposed/XposedInit.kt         # IXposedHookLoadPackage (Zalo + self-hook)
   xposed/PetHooks.kt           # hook Activity & TextView
   xposed/PetController.kt      # quản lý PetHost theo Activity
-  xposed/PetHost.kt            # overlay: WebView, badge, auto stage loop, drag-only gesture
+  xposed/PetHost.kt            # overlay: WebView, badge, auto stage loop, gestures (tap/double/hold/drag), wander
   xposed/PetClient.kt          # client gọi provider (nền) + fallback
   xposed/PetEventBus.kt        # phát sự kiện typing/done/pet tới các host
 ```

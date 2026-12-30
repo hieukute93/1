@@ -1,13 +1,18 @@
 package com.ez.zalopet.xposed
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -35,10 +40,17 @@ import kotlin.math.hypot
  * (its embedded CSS keyframe animations run as-is) plus a small level/affection badge.
  *
  * Inside Zalo the pet acts on its own: a timed loop cycles through the stages
- * (typing / thinking / done / pet / action) plus reactions to Zalo events.
- * User interaction is drag & drop to move the pet (release docks it to the
- * nearest side while keeping the vertical position) and an optional long-press
- * (~0.5s hold) that opens the ZaloPet app — toggleable via KEY_HOLD_TO_OPEN.
+ * (typing / thinking / done / pet / action) plus reactions to Zalo events, and
+ * after every user interaction it wanders to a new spot (slide + hop; the KuroLab
+ * stickers have no walk frames).
+ *
+ * Gestures:
+ *  - tap            -> pet interaction (stage "pet", +1 affection), then wander off
+ *  - double-tap     -> open the ZaloPet app
+ *  - long-press     -> interaction menu (feed / pet / perform / mascot / settings /
+ *                      hide); when KEY_HOLD_TO_OPEN is on, long-press opens the
+ *                      ZaloPet app instead
+ *  - drag & drop    -> move; release docks to the nearest side
  */
 class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(activity), PetListener {
     private val handler = Handler(Looper.getMainLooper())
@@ -67,16 +79,32 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     private var longFired = false
     private var dockedLeft = false
 
-    /** Long-press (hold without moving) opens the ZaloPet app; toggleable in settings. */
-    private var holdToOpen = true
+    /** When true a long-press opens the ZaloPet app; otherwise it opens the interaction menu. */
+    private var holdToOpen = false
 
     private val holdRunnable = Runnable {
-        if (!disposed && !dragging && holdToOpen) {
+        if (!disposed && !dragging && !longFired) {
             longFired = true
-            PetLog.i("hold-to-open: opening ZaloPet")
-            openSettingsApp()
+            if (holdToOpen) {
+                PetLog.i("hold-to-open: opening ZaloPet")
+                openSettingsApp()
+            } else {
+                PetLog.i("hold: opening interaction menu")
+                openMenu()
+            }
         }
     }
+
+    // tap / double-tap state
+    private var lastTapUpMs = 0L
+    private var secondTapDown = false
+    private val pendingTapRunnable = Runnable {
+        if (!disposed && !dragging && !longFired) handlePet()
+    }
+
+    // wandering (relocate after an interaction)
+    private var wanderSet: AnimatorSet? = null
+    private val wanderRunnable = Runnable { if (!disposed) wander() }
 
     // autonomous behaviour
     private val rng = Random()
@@ -404,20 +432,163 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         }
     }
 
-    // ---------------------------------------------------------------- touch handling (drag only)
+    // ---------------------------------------------------------------- interactions
+
+    private fun handlePet() {
+        showStage("pet", 2600L)
+        scheduleWander(2700L)
+        PetClient.mutateAsync(activity.applicationContext, "pet") { st ->
+            post {
+                if (!disposed) {
+                    state = st
+                    updateBadge()
+                }
+            }
+        }
+    }
+
+    private fun handleFeed() {
+        PetClient.mutateAsync(activity.applicationContext, "feed") { st ->
+            post {
+                if (disposed) return@post
+                state = st
+                updateBadge()
+                if (st.fed) {
+                    showStage("done", 2400L)
+                    scheduleWander(2600L)
+                    toast("Pet đã ăn no! ♥ +${PetProtocol.FEED_AFFECTION}")
+                } else {
+                    val mins = ((st.nextFeedInMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                    showStage("thinking", 2600L)
+                    scheduleWander(2800L)
+                    toast("Pet chưa đói — thử lại sau $mins phút")
+                }
+            }
+        }
+    }
+
+    private fun handlePerform() {
+        showStage("action", 9000L)
+        scheduleWander(9400L)
+    }
+
+    private fun handleNextMascot() {
+        val next = MascotCatalog.next(catalog, state.mascot)
+        val extras = Bundle().apply { putString(PetProtocol.KEY_MASCOT, next.id) }
+        PetClient.mutateAsync(activity.applicationContext, "set", null, extras) { st ->
+            post {
+                if (disposed) return@post
+                state = st
+                loadMascot(next.id)
+                toast("Đã đổi linh vật: ${next.sparkle} ${next.name}")
+            }
+        }
+    }
+
+    private fun handleHide() {
+        val extras = Bundle().apply { putBoolean(PetProtocol.KEY_ENABLED, false) }
+        PetClient.mutateAsync(activity.applicationContext, "set", null, extras) { st ->
+            post {
+                if (disposed) return@post
+                state = st
+                toast("Đã ẩn pet. Bật lại trong ZaloPet rồi khởi động lại Zalo.")
+                PetController.hideForSession(activity)
+            }
+        }
+    }
+
+    private fun openMenu() {
+        if (disposed || activity.isFinishing) return
+        val title = "ZaloPet • ${mascot?.name ?: state.mascot}"
+        val items = arrayOf(
+            "🍱 Cho ăn",
+            "💖 Vuốt ve",
+            "🎬 Biểu diễn",
+            "🔄 Đổi linh vật",
+            "⚙️ Mở cài đặt ZaloPet",
+            "🙈 Ẩn pet (phiên này)"
+        )
+        try {
+            AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setItems(items) { _, which ->
+                    when (which) {
+                        0 -> handleFeed()
+                        1 -> handlePet()
+                        2 -> handlePerform()
+                        3 -> handleNextMascot()
+                        4 -> openSettingsApp()
+                        5 -> handleHide()
+                    }
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+        } catch (t: Throwable) {
+            PetLog.w("menu failed", t)
+        }
+    }
+
+    // ---------------------------------------------------------------- wandering
+
+    private fun scheduleWander(delayMs: Long) {
+        handler.removeCallbacks(wanderRunnable)
+        handler.postDelayed(wanderRunnable, delayMs)
+    }
+
+    /**
+     * Slides the pet to a new random spot with a small hop. The KuroLab stickers
+     * have no walking frames, so this is a stand-in for "pet walks away".
+     */
+    private fun wander() {
+        if (disposed) return
+        val p = parent as? View ?: return
+        val lp = layoutParams as? FrameLayout.LayoutParams ?: return
+        val minX = -(p.width - width - lp.rightMargin).coerceAtLeast(0).toFloat()
+        if (minX < dp(24)) return
+        var target = minX * rng.nextFloat()
+        if (kotlin.math.abs(target - translationX) < dp(24)) {
+            target = if (translationX > minX / 2f) minX * 0.15f else minX * 0.85f
+        }
+        val dist = kotlin.math.abs(target - translationX)
+        if (dist < dp(16)) return
+        val fromX = translationX
+        val slide = ObjectAnimator.ofFloat(this, "translationX", fromX, target).apply {
+            duration = (350L + (dist * 2f).toLong()).coerceAtMost(1100L)
+        }
+        val hopY = translationY
+        val hop = ObjectAnimator.ofFloat(this, "translationY", hopY, hopY - dp(12), hopY).apply {
+            duration = 320L
+        }
+        wanderSet?.cancel()
+        wanderSet = AnimatorSet().apply {
+            playTogether(slide, hop)
+            interpolator = DecelerateInterpolator()
+            start()
+        }
+        dockedLeft = target < minX / 2f
+        PetLog.i("wander: x=${fromX.toInt()} -> ${target.toInt()}")
+    }
+
+    // ---------------------------------------------------------------- touch handling
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (disposed) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 animate().cancel()
+                wanderSet?.cancel()
                 downRawX = ev.rawX
                 downRawY = ev.rawY
                 startTx = translationX
                 startTy = translationY
                 dragging = false
                 longFired = false
-                handler.postDelayed(holdRunnable, 500L)
+                // A second touch within the double-tap window cancels the pending
+                // single-tap action so the pair can be recognized as a double-tap.
+                val now = SystemClock.uptimeMillis()
+                secondTapDown = lastTapUpMs > 0L && now - lastTapUpMs < DOUBLE_TAP_MS
+                handler.removeCallbacks(pendingTapRunnable)
+                handler.postDelayed(holdRunnable, HOLD_MS)
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = ev.rawX - downRawX
@@ -445,11 +616,22 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                     PetLog.i("pet moved: x=${translationX.toInt()} y=${translationY.toInt()}")
                 } else if (!longFired) {
                     performClick()
+                    if (secondTapDown) {
+                        lastTapUpMs = 0L
+                        PetLog.i("double-tap: opening ZaloPet")
+                        openSettingsApp()
+                    } else {
+                        lastTapUpMs = SystemClock.uptimeMillis()
+                        handler.postDelayed(pendingTapRunnable, DOUBLE_TAP_MS)
+                    }
                 }
+                secondTapDown = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(holdRunnable)
+                handler.removeCallbacks(pendingTapRunnable)
                 dragging = false
+                secondTapDown = false
             }
         }
         return true
@@ -478,6 +660,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         if (disposed) return
         disposed = true
         handler.removeCallbacksAndMessages(null)
+        wanderSet?.cancel()
         PetEventBus.unregister(this)
         io.shutdownNow()
         try {
@@ -495,5 +678,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
     companion object {
         private const val BASE_URL = "https://zalopet.local/"
+        private const val HOLD_MS = 500L
+        private const val DOUBLE_TAP_MS = 300L
     }
 }

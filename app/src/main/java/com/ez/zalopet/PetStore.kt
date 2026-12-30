@@ -49,7 +49,7 @@ object PetStore {
             putInt(PetProtocol.KEY_LEVEL, PetProtocol.levelOf(affection))
             putInt(PetProtocol.KEY_HUNGER, PetProtocol.hungerOf(lastFed, now))
             putLong(PetProtocol.KEY_NEXT_FEED_IN, PetProtocol.feedRemainingMs(lastFed, now))
-            putBoolean(PetProtocol.KEY_HOLD_TO_OPEN, p.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, true))
+            putBoolean(PetProtocol.KEY_HOLD_TO_OPEN, p.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, false))
             if (moduleApk != null) putString(PetProtocol.KEY_APK_PATH, moduleApk)
         }
     }

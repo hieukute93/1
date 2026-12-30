@@ -20,7 +20,7 @@ data class PetState(
     val fed: Boolean,
     val moduleApk: String? = null,
     /** Long-press the pet inside Zalo opens the ZaloPet app (toggleable). */
-    val holdToOpen: Boolean = true
+    val holdToOpen: Boolean = false
 )
 
 /**
@@ -53,7 +53,7 @@ object PetClient {
         nextFeedInMs = 0L,
         fed = false,
         moduleApk = null,
-        holdToOpen = true
+        holdToOpen = false
     )
 
     fun fromBundle(b: Bundle?): PetState {
@@ -74,7 +74,7 @@ object PetClient {
             nextFeedInMs = b.getLong(PetProtocol.KEY_NEXT_FEED_IN, 0L),
             fed = b.getBoolean(PetProtocol.KEY_FED, false),
             moduleApk = b.getString(PetProtocol.KEY_APK_PATH),
-            holdToOpen = b.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, true)
+            holdToOpen = b.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, false)
         )
     }
 
