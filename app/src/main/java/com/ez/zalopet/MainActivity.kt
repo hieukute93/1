@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                 append("• Root: cài LSPosed/Vector, bật module ZaloPet, chọn phạm vi Zalo (com.zing.zalo).\n")
                 append("• Không root: dùng LSPatch/NPatch (manager mode, signature bypass Lv3) hoặc Morphe rồi chọn Zalo.\n")
                 append("• Trong Zalo: pet tự diễn 48 biểu tượng/động tác (gõ, nghĩ, giận, bay, chạy, ngủ…) và tự đi sang chỗ khác sau mỗi lần đổi biểu cảm.\n")
-                append("• Chạm 1 lần = đổi sang biểu tượng ngẫu nhiên; chạm 2 lần = vuốt ve (+♥); giữ = mở app ZaloPet; kéo = dời chỗ.\n")
+                append("• Chạm 1 lần = vuốt ve (+♥); chạm 2 lần = pet chạy/bay/teleport/đi bộ sang vị trí khác; giữ = mở app ZaloPet; kéo = dời chỗ.\n")
                 append("• Pet tự phản ứng khi bạn gõ chữ trong Zalo (typing) và khi gửi tin (done).\n")
                 append("• Linh vật & chuyển động: KuroLab (chỉ dùng cá nhân, không phân phối lại sticker).")
             }

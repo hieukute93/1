@@ -16,8 +16,8 @@ Linh vật & chuyển động SVG: [DatNguyen0909/KuroLab](https://github.com/Da
   - xoá trắng ô nhập sau khi gõ (gửi tin) → `done`
 - **Tự hành động trong Zalo**: sau khi pet gắn vào Zalo, một vòng lặp tự động lần lượt diễn **ngẫu nhiên trong 48 trạng thái** (`typing`, `thinking`, `done`, `pet`, `action`, `angry`, `run`, `fly`, `sleepy`, …) mỗi 4–10 giây, không trùng trạng thái liền trước, rồi quay về `idle` — **mỗi lần đổi biểu cảm là pet tự đi (trượt + nhún) sang chỗ khác**.
 - **Tương tác trong Zalo** (chạm vào pet):
-  - Chạm 1 lần → đổi sang **một biểu tượng/động tác ngẫu nhiên** trong 48 trạng thái, rồi pet tự đi sang chỗ khác.
-  - Chạm 2 lần (nhấn đôi) → vuốt ve: pet diễn `pet`, ♥ +1, rồi tự đi sang chỗ khác.
+  - Chạm 1 lần → vuốt ve: pet diễn `pet`, ♥ +1.
+  - Chạm 2 lần (nhấn đôi) → pet **di chuyển sang vị trí khác**, diễn ngẫu nhiên một trong các sticker `teleport` (dịch chuyển tức thời), `run` (chạy), `fly` (bay), `walk` (đi bộ) — tốc độ trượt khớp với sticker (teleport gần như tức thời, đi bộ chậm nhất).
   - Giữ ~0.5s → **mở app ZaloPet**.
   - Kéo để di chuyển, thả tay tự bám mép trái/phải, tránh thanh điều hướng và cutout.
 - **Nuôi pet** (thao tác trong app ZaloPet):
@@ -61,7 +61,7 @@ app/src/main/java/com/ez/zalopet/
   xposed/XposedInit.kt         # IXposedHookLoadPackage (Zalo + self-hook)
   xposed/PetHooks.kt           # hook Activity & TextView
   xposed/PetController.kt      # quản lý PetHost theo Activity
-  xposed/PetHost.kt            # overlay: WebView, badge, auto stage loop (48 trạng thái), gestures (1-tap random / 2-tap pet / hold=open app / drag), wander
+  xposed/PetHost.kt            # overlay: WebView, badge, auto stage loop (48 trạng thái), gestures (1-tap pet / 2-tap travel: teleport-run-fly-walk / hold=open app / drag), wander
   xposed/PetClient.kt          # client gọi provider (nền) + fallback
   xposed/PetEventBus.kt        # phát sự kiện typing/done/pet tới các host
 ```

@@ -42,9 +42,9 @@ import kotlin.math.hypot
  * a new spot (slide + hop; the KuroLab stickers have no walk frames).
  *
  * Gestures:
- *  - single tap     -> switch to a random expression/action (one of the 48 stages),
- *                      then wander off
- *  - double tap     -> pet interaction (stage "pet", +1 affection), then wander off
+ *  - single tap     -> pet interaction (stage "pet", +1 affection)
+ *  - double tap     -> travel: the pet plays a random movement sticker (walk / run /
+ *                      fly / teleport / ...) and slides to a new spot while it plays
  *  - long-press     -> open the ZaloPet app
  *  - drag & drop    -> move; release docks to the nearest side
  */
@@ -88,20 +88,14 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     private var lastTapUpMs = 0L
     private var secondTapDown = false
 
-    /** Single tap: play a random expression/action, then wander off. */
+    /** Single tap: pet the pet (stage "pet", +1 affection). */
     private val pendingTapRunnable = Runnable {
         if (disposed || dragging || longFired) return@Runnable
-        val pool = PetProtocol.STAGES.filter { it != currentStage }
-        val stage = pool[rng.nextInt(pool.size)]
-        val duration = stageDuration(stage)
-        PetLog.i("tap: random stage $stage (${duration}ms)")
-        showStage(stage, duration)
-        scheduleWander(duration + 300L)
+        handlePet()
     }
 
     // wandering (relocate after an interaction)
     private var wanderSet: AnimatorSet? = null
-    private val wanderRunnable = Runnable { if (!disposed) wander() }
 
     // autonomous behaviour
     private val rng = Random()
@@ -456,7 +450,6 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
     private fun handlePet() {
         showStage("pet", 2600L)
-        scheduleWander(2700L)
         PetClient.mutateAsync(activity.applicationContext, "pet") { st ->
             post {
                 if (!disposed) {
@@ -467,18 +460,41 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         }
     }
 
+    /**
+     * Double-tap: the pet travels to a new spot while playing a random movement
+     * sticker (teleport = near-instant warp, run/fly = quick dash, walk = stroll).
+     */
+    private fun handleTravel() {
+        val stage = TRAVEL_STAGES[rng.nextInt(TRAVEL_STAGES.size)]
+        val (delayMs, slideMs) = when (stage) {
+            "teleport" -> 120L to 280L
+            "run", "fly" -> 320L to 750L
+            else -> 350L to 950L // walk
+        }
+        // Keep the travel pose up a moment after arriving, then back to idle.
+        val duration = delayMs + slideMs + 900L
+        PetLog.i("travel: $stage (delay=${delayMs}ms slide=${slideMs}ms)")
+        showStage(stage, duration)
+        scheduleWander(delayMs, slideMs)
+    }
+
     // ---------------------------------------------------------------- wandering
 
-    private fun scheduleWander(delayMs: Long) {
+    private var wanderSlideMs: Long? = null
+    private val wanderRunnable = Runnable { if (!disposed) wander(wanderSlideMs) }
+
+    private fun scheduleWander(delayMs: Long, slideMs: Long? = null) {
         handler.removeCallbacks(wanderRunnable)
+        wanderSlideMs = slideMs
         handler.postDelayed(wanderRunnable, delayMs)
     }
 
     /**
      * Slides the pet to a new random spot with a small hop. The KuroLab stickers
      * have no walking frames, so this is a stand-in for "pet walks away".
+     * [slideMs] overrides the slide duration (short = warp, long = stroll).
      */
-    private fun wander() {
+    private fun wander(slideMs: Long? = null) {
         if (disposed) return
         val p = parent as? View ?: return
         val lp = layoutParams as? FrameLayout.LayoutParams ?: return
@@ -492,7 +508,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         if (dist < dp(16)) return
         val fromX = translationX
         val slide = ObjectAnimator.ofFloat(this, "translationX", fromX, target).apply {
-            duration = (350L + (dist * 2f).toLong()).coerceAtMost(1100L)
+            duration = slideMs ?: ((350L + (dist * 2f).toLong()).coerceAtMost(1100L))
         }
         val hopY = translationY
         val hop = ObjectAnimator.ofFloat(this, "translationY", hopY, hopY - dp(12), hopY).apply {
@@ -557,8 +573,8 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                     performClick()
                     if (secondTapDown) {
                         lastTapUpMs = 0L
-                        PetLog.i("double-tap: petting (+1 affection)")
-                        openSettingsApp()
+                        PetLog.i("double-tap: travel")
+                        handleTravel()
                     } else {
                         lastTapUpMs = SystemClock.uptimeMillis()
                         handler.postDelayed(pendingTapRunnable, DOUBLE_TAP_MS)
@@ -619,5 +635,8 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         private const val BASE_URL = "https://zalopet.local/"
         private const val HOLD_MS = 500L
         private const val DOUBLE_TAP_MS = 300L
+
+        /** Stickers used for the double-tap travel. */
+        private val TRAVEL_STAGES = listOf("teleport", "run", "fly", "walk")
     }
 }
