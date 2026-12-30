@@ -105,18 +105,19 @@ APK debug sau khi build nằm ở `dist/ZaloPet-debug.apk` (ký debug keystore; 
 2. Patch Zalo ở **manager mode** (NPatch: signature bypass **Extreme / Lv3**), cài Zalo đã patch (sẽ phải gỡ Zalo gốc → mất dữ liệu local) và cài ZaloPet trong cùng user.
 3. Mở manager, bật ZaloPet cho Zalo đã patch. Force-stop Zalo rồi mở lại.
 
-## Đưa mã nguồn lên GitHub
+## Mã nguồn
 
-Repo git đã khởi tạo sẵn trong thư mục `zalo-pet/` (nhánh `main`, chưa có remote). Các file được commit: mã nguồn Kotlin, manifest, resources, `tools/`, `gradlew`, `build.ps1`, `README.md`. `.gitignore` đã loại `dist/`, `app/src/main/assets/stickers/`, `local.properties`, `build/`, `.gradle/` — **không đẩy sticker KuroLab lên GitHub** (lý do bản quyền ở dưới).
+Repo GitHub: https://github.com/hieukute93/zalo-pet (nhánh `main`). Các file được commit: mã nguồn Kotlin, manifest, resources, `tools/`, `gradlew`, `build.ps1`, `README.md`. `.gitignore` loại `dist/`, `app/src/main/assets/stickers/`, `local.properties`, `build/`, `.gradle/` — **không đẩy sticker KuroLab lên GitHub** (lý do bản quyền ở dưới).
 
 ```powershell
+git clone https://github.com/hieukute93/zalo-pet.git
 cd zalo-pet
-git remote add origin https://github.com/<tài-khoản>/ZaloPet.git
-git branch -M main
-git push -u origin main
+# lấy sticker (6 trạng thái gốc từ GitHub; hoặc -LocalSource nếu có gói 48 trạng thái)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\fetch-stickers.ps1
+.\build.ps1
 ```
 
-Sau khi clone về máy khác: chạy `tools\fetch-stickers.ps1` (kèm `-LocalSource`/`KUROLAB_PETS_DIR` nếu có gói 48 trạng thái) rồi `.\build.ps1`.
+Khi sửa code: `git add -A; git commit -m "..."; git push` (remote `origin` đã trỏ sẵn).
 
 ## Giới hạn / lưu ý
 
