@@ -49,6 +49,8 @@ object PetStore {
             putInt(PetProtocol.KEY_LEVEL, PetProtocol.levelOf(affection))
             putInt(PetProtocol.KEY_HUNGER, PetProtocol.hungerOf(lastFed, now))
             putLong(PetProtocol.KEY_NEXT_FEED_IN, PetProtocol.feedRemainingMs(lastFed, now))
+            putFloat(PetProtocol.KEY_POS_X, p.getFloat(PetProtocol.KEY_POS_X, 0f).coerceIn(0f, 1f))
+            putFloat(PetProtocol.KEY_POS_Y, p.getFloat(PetProtocol.KEY_POS_Y, 0f).coerceIn(0f, 1f))
             if (moduleApk != null) putString(PetProtocol.KEY_APK_PATH, moduleApk)
         }
     }
@@ -73,6 +75,12 @@ object PetStore {
         }
         if (extras.containsKey(PetProtocol.KEY_LAST_FED)) {
             e.putLong(PetProtocol.KEY_LAST_FED, extras.getLong(PetProtocol.KEY_LAST_FED))
+        }
+        if (extras.containsKey(PetProtocol.KEY_POS_X)) {
+            e.putFloat(PetProtocol.KEY_POS_X, extras.getFloat(PetProtocol.KEY_POS_X, 0f).coerceIn(0f, 1f))
+        }
+        if (extras.containsKey(PetProtocol.KEY_POS_Y)) {
+            e.putFloat(PetProtocol.KEY_POS_Y, extras.getFloat(PetProtocol.KEY_POS_Y, 0f).coerceIn(0f, 1f))
         }
         e.apply()
     }

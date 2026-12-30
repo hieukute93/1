@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#F8FAFC"))
         })
         root.addView(TextView(this).apply {
-            text = "Pet chibi sống trong Zalo — hook runtime, không sửa APK Zalo"
+            text = "Pet chibi sống trong Zalo — v${BuildConfig.VERSION_NAME} · hook runtime, không sửa APK Zalo"
             textSize = 13f
             setTextColor(muted)
             setPadding(0, dp(4), 0, 0)

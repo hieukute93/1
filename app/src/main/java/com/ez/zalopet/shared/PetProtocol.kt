@@ -23,6 +23,9 @@ object PetProtocol {
     const val KEY_SIZE_PROFILE_VERSION = "size_profile_version"
     const val KEY_APK_PATH = "module_apk"
     const val KEY_LOG_LINES = "log_lines"
+    // Normalized pet position: 0 = right/bottom dock edge, 1 = left/top edge.
+    const val KEY_POS_X = "pos_x"
+    const val KEY_POS_Y = "pos_y"
 
     const val DEFAULT_MASCOT = "code-cat"
     // 48dp matches the usual Android touch target used by Zalo's send/library controls.

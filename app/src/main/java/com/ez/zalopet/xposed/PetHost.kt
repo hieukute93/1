@@ -1,5 +1,6 @@
 package com.ez.zalopet.xposed
 
+import android.animation.Animator
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.app.Activity
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,9 +30,11 @@ import com.ez.zalopet.shared.MascotCatalog
 import com.ez.zalopet.shared.PetHtml
 import com.ez.zalopet.shared.PetProtocol
 import java.io.File
+import java.util.Locale
 import java.util.Random
 import java.util.concurrent.Executors
 import java.util.zip.ZipFile
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -73,7 +77,12 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     private var startTy = 0f
     private var dragging = false
     private var longFired = false
-    private var dockedLeft = false
+
+    // Normalized position: 0 = right/bottom dock edge, 1 = left/top edge.
+    // Saved through the provider so the pet reappears where it was left.
+    private var fracX = initial.posX.coerceIn(0f, 1f)
+    private var fracY = initial.posY.coerceIn(0f, 1f)
+    private var positionApplied = false
 
     /** Long-press (500ms) opens the ZaloPet app. */
     private val holdRunnable = Runnable {
@@ -86,6 +95,8 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
     // tap / double-tap state
     private var lastTapUpMs = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
     private var secondTapDown = false
 
     /** Single tap: pet the pet (stage "pet", +1 affection). */
@@ -197,13 +208,17 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
             insets
         }
 
+        sharedFracX?.let { fracX = it.coerceIn(0f, 1f) }
+        sharedFracY?.let { fracY = it.coerceIn(0f, 1f) }
         PetEventBus.register(this)
         applyState(initial)
-        PetLog.i("gestures v3: 1tap=pet, 2tap=travel, hold=open app")
+        PetLog.i("gestures v4: 1tap=pet, 2tap=travel, hold=open app (pos saved x=${fmt(fracX)} y=${fmt(fracY)})")
         handler.postDelayed(autoRunnable, 3500L)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun fmt(v: Float): String = String.format(Locale.US, "%.2f", v)
 
     // ---------------------------------------------------------------- state / rendering
 
@@ -336,11 +351,57 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         lp.width = w
         lp.height = h
         layoutParams = lp
-        val parentW = (parent as? View)?.width ?: 0
-        if (parentW > 0) {
-            val minX = -(parentW - w - lp.rightMargin).coerceAtLeast(0).toFloat()
-            translationX = if (dockedLeft) minX else 0f
+        // Keep the normalized spot instead of snapping to an edge when the
+        // sticker aspect ratio changes (e.g. `action` is 2.4x wider).
+        applyPositionFromFrac()
+    }
+
+    // ---------------------------------------------------------------- position
+
+    private fun minTranslateX(): Float {
+        val p = parent as? View ?: return 0f
+        val lp = layoutParams as? FrameLayout.LayoutParams ?: return 0f
+        if (p.width <= 0) return 0f
+        return -(p.width - width - lp.rightMargin).coerceAtLeast(0).toFloat()
+    }
+
+    private fun minTranslateY(): Float {
+        val p = parent as? View ?: return 0f
+        val lp = layoutParams as? FrameLayout.LayoutParams ?: return 0f
+        if (p.height <= 0) return 0f
+        return -(p.height - height - lp.bottomMargin).coerceAtLeast(0).toFloat()
+    }
+
+    private fun applyPositionFromFrac() {
+        if (disposed) return
+        val p = parent as? View ?: return
+        if (p.width <= 0 || p.height <= 0 || width <= 0 || height <= 0) return
+        translationX = minTranslateX() * fracX
+        translationY = minTranslateY() * fracY
+        positionApplied = true
+    }
+
+    private fun positionToFrac() {
+        val mx = minTranslateX()
+        val my = minTranslateY()
+        if (mx < -1f) fracX = (translationX / mx).coerceIn(0f, 1f)
+        if (my < -1f) fracY = (translationY / my).coerceIn(0f, 1f)
+    }
+
+    private fun persistPosition() {
+        sharedFracX = fracX
+        sharedFracY = fracY
+        val ctx = activity.applicationContext ?: return
+        val extras = Bundle().apply {
+            putFloat(PetProtocol.KEY_POS_X, fracX)
+            putFloat(PetProtocol.KEY_POS_Y, fracY)
         }
+        PetClient.mutateAsync(ctx, "set", extras = extras)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (!positionApplied) applyPositionFromFrac()
     }
 
     // ---------------------------------------------------------------- stage machine
@@ -469,7 +530,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     private fun handleTravel() {
         val stage = TRAVEL_STAGES[rng.nextInt(TRAVEL_STAGES.size)]
         val (delayMs, slideMs) = when (stage) {
-            "teleport" -> 120L to 280L
+            "teleport" -> 150L to 280L
             "run", "fly" -> 320L to 750L
             else -> 350L to 950L // walk
         }
@@ -477,53 +538,103 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         val duration = delayMs + slideMs + 900L
         PetLog.i("travel: $stage (delay=${delayMs}ms slide=${slideMs}ms)")
         showStage(stage, duration)
-        scheduleWander(delayMs, slideMs)
+        scheduleWander(delayMs, slideMs, moveY = true)
     }
 
     // ---------------------------------------------------------------- wandering
 
     private var wanderSlideMs: Long? = null
-    private val wanderRunnable = Runnable { if (!disposed) wander(wanderSlideMs) }
+    private var wanderMoveY = false
+    private val wanderRunnable = Runnable { if (!disposed) wander(wanderSlideMs, wanderMoveY) }
 
-    private fun scheduleWander(delayMs: Long, slideMs: Long? = null) {
+    private fun scheduleWander(delayMs: Long, slideMs: Long? = null, moveY: Boolean = false) {
         handler.removeCallbacks(wanderRunnable)
         wanderSlideMs = slideMs
+        wanderMoveY = moveY
         handler.postDelayed(wanderRunnable, delayMs)
     }
 
     /**
-     * Slides the pet to a new random spot with a small hop. The KuroLab stickers
-     * have no walking frames, so this is a stand-in for "pet walks away".
-     * [slideMs] overrides the slide duration (short = warp, long = stroll).
+     * Slides the pet to a new random spot. The KuroLab stickers have no walking
+     * frames, so this is the movement stand-in. [slideMs] overrides the slide
+     * duration (short = warp, long = stroll); [moveY] also picks a new height
+     * (used by double-tap travel so the pet visibly goes somewhere else).
      */
-    private fun wander(slideMs: Long? = null) {
+    private fun wander(slideMs: Long? = null, moveY: Boolean = false) {
         if (disposed) return
         val p = parent as? View ?: return
-        val lp = layoutParams as? FrameLayout.LayoutParams ?: return
-        val minX = -(p.width - width - lp.rightMargin).coerceAtLeast(0).toFloat()
-        if (minX < dp(24)) return
-        var target = minX * rng.nextFloat()
-        if (kotlin.math.abs(target - translationX) < dp(24)) {
-            target = if (translationX > minX / 2f) minX * 0.15f else minX * 0.85f
+        if (p.width <= 0 || p.height <= 0 || width <= 0 || height <= 0) return
+        val minX = minTranslateX()
+        val minY = minTranslateY()
+        val canX = minX <= -dp(24)
+        val canY = minY <= -dp(24)
+        if (!canX && !canY) return
+
+        val curFracX = if (minX < -1f) (translationX / minX).coerceIn(0f, 1f) else 0f
+        val curFracY = if (minY < -1f) (translationY / minY).coerceIn(0f, 1f) else 0f
+
+        // New horizontal spot: at least 28% of the range away from the current one.
+        var targetFracX = curFracX
+        if (canX) {
+            var tries = 0
+            do {
+                targetFracX = rng.nextFloat()
+                tries++
+            } while (abs(targetFracX - curFracX) < 0.28f && tries < 16)
+            if (abs(targetFracX - curFracX) < 0.28f) {
+                targetFracX = when {
+                    curFracX > 0.66f -> rng.nextFloat() * 0.3f
+                    curFracX < 0.33f -> 0.7f + rng.nextFloat() * 0.3f
+                    else -> if (rng.nextBoolean()) rng.nextFloat() * 0.2f else 0.8f + rng.nextFloat() * 0.2f
+                }
+            }
         }
-        val dist = kotlin.math.abs(target - translationX)
-        if (dist < dp(16)) return
+        // New vertical spot on travel: at least 20% of the range away.
+        var targetFracY = curFracY
+        if (moveY && canY) {
+            var tries = 0
+            do {
+                targetFracY = rng.nextFloat()
+                tries++
+            } while (abs(targetFracY - curFracY) < 0.2f && tries < 16)
+            if (abs(targetFracY - curFracY) < 0.2f) {
+                targetFracY = if (curFracY > 0.5f) 0.1f + rng.nextFloat() * 0.2f else 0.7f + rng.nextFloat() * 0.2f
+            }
+        }
+
         val fromX = translationX
-        val slide = ObjectAnimator.ofFloat(this, "translationX", fromX, target).apply {
+        val fromY = translationY
+        val targetX = minX * targetFracX
+        val targetY = if (moveY && canY) minY * targetFracY else fromY
+        val dist = abs(targetX - fromX) + abs(targetY - fromY)
+        if (dist < dp(16)) return
+
+        val slide = ObjectAnimator.ofFloat(this, "translationX", fromX, targetX).apply {
             duration = slideMs ?: ((350L + (dist * 2f).toLong()).coerceAtMost(1100L))
         }
-        val hopY = translationY
-        val hop = ObjectAnimator.ofFloat(this, "translationY", hopY, hopY - dp(12), hopY).apply {
-            duration = 320L
+        val vertical: Animator? = when {
+            moveY && canY -> ObjectAnimator.ofFloat(this, "translationY", fromY, targetY).apply {
+                duration = slide.duration
+            }
+            canY -> ObjectAnimator.ofFloat(this, "translationY", fromY, fromY - dp(12), fromY).apply {
+                duration = 320L
+            }
+            else -> null
         }
         wanderSet?.cancel()
-        wanderSet = AnimatorSet().apply {
-            playTogether(slide, hop)
+        val set = AnimatorSet().apply {
+            if (vertical != null) playTogether(slide, vertical) else play(slide)
             interpolator = DecelerateInterpolator()
-            start()
         }
-        dockedLeft = target < minX / 2f
-        PetLog.i("wander: x=${fromX.toInt()} -> ${target.toInt()}")
+        wanderSet = set
+        set.start()
+        fracX = targetFracX
+        fracY = if (moveY && canY) targetFracY else curFracY
+        persistPosition()
+        PetLog.i(
+            "wander: x=${fromX.toInt()}->${targetX.toInt()} y=${fromY.toInt()}->${targetY.toInt()} " +
+                "(frac x=${fmt(fracX)} y=${fmt(fracY)})"
+        )
     }
 
     // ---------------------------------------------------------------- touch handling
@@ -540,10 +651,16 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                 startTy = translationY
                 dragging = false
                 longFired = false
-                // A second touch within the double-tap window cancels the pending
-                // single-tap action so the pair can be recognized as a double-tap.
+                // A second press within the double-tap window (and near the first
+                // tap, since the pet is small) cancels the pending single-tap
+                // action so the pair is recognized as a double-tap.
                 val now = SystemClock.uptimeMillis()
-                secondTapDown = lastTapUpMs > 0L && now - lastTapUpMs < DOUBLE_TAP_MS
+                val withinTime = lastTapUpMs > 0L && now - lastTapUpMs <= DOUBLE_TAP_MS
+                val withinSpace = hypot(
+                    (ev.rawX - lastTapX).toDouble(),
+                    (ev.rawY - lastTapY).toDouble()
+                ) <= dp(56).toDouble()
+                secondTapDown = withinTime && withinSpace
                 handler.removeCallbacks(pendingTapRunnable)
                 handler.postDelayed(holdRunnable, HOLD_MS)
             }
@@ -552,14 +669,14 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                 val dy = ev.rawY - downRawY
                 if (!dragging && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
                     dragging = true
+                    lastTapUpMs = 0L
                     handler.removeCallbacks(holdRunnable)
                 }
                 if (dragging) {
                     val p = parent as? View
-                    val lp = layoutParams as? FrameLayout.LayoutParams
-                    if (p != null && lp != null) {
-                        val minX = -(p.width - width - lp.rightMargin).coerceAtLeast(0).toFloat()
-                        val minY = -(p.height - height - lp.bottomMargin).coerceAtLeast(0).toFloat()
+                    if (p != null && p.width > 0 && p.height > 0) {
+                        val minX = minTranslateX()
+                        val minY = minTranslateY()
                         translationX = (startTx + dx).coerceIn(minX, 0f)
                         translationY = (startTy + dy).coerceIn(minY, 0f)
                     }
@@ -569,17 +686,21 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                 handler.removeCallbacks(holdRunnable)
                 if (dragging) {
                     dragging = false
+                    positionToFrac()
                     snapToEdge()
-                    PetLog.i("pet moved: x=${translationX.toInt()} y=${translationY.toInt()}")
                 } else if (!longFired) {
                     performClick()
                     if (secondTapDown) {
                         lastTapUpMs = 0L
+                        handler.removeCallbacks(pendingTapRunnable)
                         PetLog.i("double-tap: travel")
                         handleTravel()
                     } else {
                         lastTapUpMs = SystemClock.uptimeMillis()
-                        handler.postDelayed(pendingTapRunnable, DOUBLE_TAP_MS)
+                        lastTapX = ev.rawX
+                        lastTapY = ev.rawY
+                        handler.postDelayed(pendingTapRunnable, DOUBLE_TAP_MS + 30L)
+                        PetLog.i("tap: waiting for 2nd tap")
                     }
                 }
                 secondTapDown = false
@@ -601,14 +722,19 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
     private fun snapToEdge() {
         val p = parent as? View ?: return
-        val lp = layoutParams as? FrameLayout.LayoutParams ?: return
-        val minX = -(p.width - width - lp.rightMargin).coerceAtLeast(0).toFloat()
-        dockedLeft = translationX < minX / 2f
+        if (p.width <= 0) return
+        val minX = minTranslateX()
+        val minY = minTranslateY()
+        val dockLeft = fracX > 0.5f
+        fracX = if (dockLeft) 1f else 0f
+        if (minY < -1f) fracY = (translationY / minY).coerceIn(0f, 1f)
+        persistPosition()
         animate()
-            .translationX(if (dockedLeft) minX else 0f)
+            .translationX(if (dockLeft) minX else 0f)
             .setDuration(180L)
             .setInterpolator(DecelerateInterpolator())
             .start()
+        PetLog.i("pet moved: x=${translationX.toInt()} y=${translationY.toInt()} (frac x=${fmt(fracX)} y=${fmt(fracY)})")
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -636,9 +762,16 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     companion object {
         private const val BASE_URL = "https://zalopet.local/"
         private const val HOLD_MS = 500L
-        private const val DOUBLE_TAP_MS = 350L
+        private const val DOUBLE_TAP_MS = 450L
 
         /** Stickers used for the double-tap travel. */
         private val TRAVEL_STAGES = listOf("teleport", "run", "fly", "walk")
+
+        /** Last known position inside the Zalo process, shared across re-attach. */
+        @Volatile
+        private var sharedFracX: Float? = null
+
+        @Volatile
+        private var sharedFracY: Float? = null
     }
 }

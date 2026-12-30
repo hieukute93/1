@@ -18,7 +18,9 @@ data class PetState(
     val lastFed: Long,
     val nextFeedInMs: Long,
     val fed: Boolean,
-    val moduleApk: String? = null
+    val moduleApk: String? = null,
+    val posX: Float = 0f,
+    val posY: Float = 0f
 )
 
 /**
@@ -70,7 +72,9 @@ object PetClient {
             lastFed = b.getLong(PetProtocol.KEY_LAST_FED, 0L),
             nextFeedInMs = b.getLong(PetProtocol.KEY_NEXT_FEED_IN, 0L),
             fed = b.getBoolean(PetProtocol.KEY_FED, false),
-            moduleApk = b.getString(PetProtocol.KEY_APK_PATH)
+            moduleApk = b.getString(PetProtocol.KEY_APK_PATH),
+            posX = b.getFloat(PetProtocol.KEY_POS_X, 0f).coerceIn(0f, 1f),
+            posY = b.getFloat(PetProtocol.KEY_POS_Y, 0f).coerceIn(0f, 1f)
         )
     }
 
@@ -190,6 +194,12 @@ object PetClient {
                         )
                     }
                     extras.getString(PetProtocol.KEY_MASCOT)?.let { s = s.copy(mascot = it) }
+                    if (extras.containsKey(PetProtocol.KEY_POS_X)) {
+                        s = s.copy(posX = extras.getFloat(PetProtocol.KEY_POS_X, 0f).coerceIn(0f, 1f))
+                    }
+                    if (extras.containsKey(PetProtocol.KEY_POS_Y)) {
+                        s = s.copy(posY = extras.getFloat(PetProtocol.KEY_POS_Y, 0f).coerceIn(0f, 1f))
+                    }
                 }
                 s
             }
