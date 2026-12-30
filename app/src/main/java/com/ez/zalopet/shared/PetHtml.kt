@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * Builds the tiny transparent HTML page that hosts one mascot.
- * All six stage SVGs are inlined so switching stages never reloads the page;
+ * All 48 stage SVGs are inlined so switching stages never reloads the page;
  * each SVG keeps its own embedded CSS keyframe animations.
  */
 object PetHtml {

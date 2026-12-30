@@ -3,13 +3,11 @@ package com.ez.zalopet.xposed
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -39,17 +37,15 @@ import kotlin.math.hypot
  * The floating pet view: a transparent WebView rendering the KuroLab SVG mascot
  * (its embedded CSS keyframe animations run as-is) plus a small level/affection badge.
  *
- * Inside Zalo the pet acts on its own: a timed loop cycles through the stages
- * (typing / thinking / done / pet / action) plus reactions to Zalo events, and
- * after every user interaction it wanders to a new spot (slide + hop; the KuroLab
- * stickers have no walk frames).
+ * Inside Zalo the pet acts on its own: a timed loop cycles through all 48 stages
+ * plus reactions to Zalo events, and after every expression change it wanders to
+ * a new spot (slide + hop; the KuroLab stickers have no walk frames).
  *
  * Gestures:
- *  - tap            -> pet interaction (stage "pet", +1 affection), then wander off
- *  - double-tap     -> open the ZaloPet app
- *  - long-press     -> interaction menu (feed / pet / perform / mascot / settings /
- *                      hide); when KEY_HOLD_TO_OPEN is on, long-press opens the
- *                      ZaloPet app instead
+ *  - single tap     -> switch to a random expression/action (one of the 48 stages),
+ *                      then wander off
+ *  - double tap     -> pet interaction (stage "pet", +1 affection), then wander off
+ *  - long-press     -> open the ZaloPet app
  *  - drag & drop    -> move; release docks to the nearest side
  */
 class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(activity), PetListener {
@@ -79,27 +75,28 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     private var longFired = false
     private var dockedLeft = false
 
-    /** When true a long-press opens the ZaloPet app; otherwise it opens the interaction menu. */
-    private var holdToOpen = false
-
+    /** Long-press (500ms) opens the ZaloPet app. */
     private val holdRunnable = Runnable {
         if (!disposed && !dragging && !longFired) {
             longFired = true
-            if (holdToOpen) {
-                PetLog.i("hold-to-open: opening ZaloPet")
-                openSettingsApp()
-            } else {
-                PetLog.i("hold: opening interaction menu")
-                openMenu()
-            }
+            PetLog.i("hold: opening ZaloPet")
+            openSettingsApp()
         }
     }
 
     // tap / double-tap state
     private var lastTapUpMs = 0L
     private var secondTapDown = false
+
+    /** Single tap: play a random expression/action, then wander off. */
     private val pendingTapRunnable = Runnable {
-        if (!disposed && !dragging && !longFired) handlePet()
+        if (disposed || dragging || longFired) return@Runnable
+        val pool = PetProtocol.STAGES.filter { it != currentStage }
+        val stage = pool[rng.nextInt(pool.size)]
+        val duration = stageDuration(stage)
+        PetLog.i("tap: random stage $stage (${duration}ms)")
+        showStage(stage, duration)
+        scheduleWander(duration + 300L)
     }
 
     // wandering (relocate after an interaction)
@@ -120,6 +117,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
             val (stage, duration) = nextAutoAction()
             lastAutoStage = stage
             showStage(stage, duration)
+            scheduleWander(duration + 300L)
             PetLog.i("auto stage: $stage (${duration}ms)")
             handler.postDelayed(this, duration + 4000L + rng.nextInt(6000))
         }
@@ -215,7 +213,6 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
 
     fun applyState(st: PetState) {
         if (disposed) return
-        holdToOpen = st.holdToOpen
         val sizeChanged = st.sizeDp != state.sizeDp
         state = st
         if (sizeChanged) updateSize(currentStage)
@@ -328,7 +325,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
         val base = dp(state.sizeDp)
         val w: Int
         val h: Int
-        if (stage == "action") {
+        if (stage in PetProtocol.WIDE_STAGES) {
             w = (base * 2.4f).toInt()
             h = (base * 0.88f).toInt()
         } else {
@@ -382,32 +379,55 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
     }
 
     override fun onTyping() {
-        post { if (!disposed) showStage("typing", 1500L) }
+        post {
+            if (!disposed) {
+                showStage("typing", 1500L)
+                scheduleWander(1800L)
+            }
+        }
     }
 
     override fun onDone() {
-        post { if (!disposed) showStage("done", 2300L) }
+        post {
+            if (!disposed) {
+                showStage("done", 2300L)
+                scheduleWander(2600L)
+            }
+        }
     }
 
     override fun onPet() {
-        post { if (!disposed) showStage("pet", 2600L) }
+        post {
+            if (!disposed) {
+                showStage("pet", 2600L)
+                scheduleWander(2900L)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- autonomous behaviour
 
-    /** Picks the next automatic stage and how long it should play (ms). */
+    /**
+     * Picks the next automatic stage (any of the 48) and how long it should play (ms).
+     * Never repeats the current stage; wide/action gags get a longer slot.
+     */
     private fun nextAutoAction(): Pair<String, Long> {
-        val pool = listOf(
-            "typing" to 1600L,
-            "thinking" to 2600L,
-            "done" to 2400L,
-            "pet" to 2600L,
-            "action" to 9000L
-        )
-        var pick = pool[rng.nextInt(pool.size)]
-        // Avoid repeating the same stage twice in a row.
-        if (pick.first == lastAutoStage) pick = pool[(pool.indexOf(pick) + 1) % pool.size]
-        return pick
+        val pool = PetProtocol.STAGES.filter { it != currentStage && it != lastAutoStage }
+        val stage = pool[rng.nextInt(pool.size)]
+        return stage to stageDuration(stage)
+    }
+
+    /** Play length per stage: known beats keep their timing, expressions get 3-5s. */
+    private fun stageDuration(stage: String): Long = when (stage) {
+        "typing" -> 1600L
+        "thinking" -> 2600L
+        "done" -> 2400L
+        "pet" -> 2600L
+        "action" -> 9000L
+        "loading" -> 4000L
+        "walk", "run", "patrol", "skate", "surf", "fly", "hover", "jetpack",
+        "rocket", "teleport", "wormhole", "portal", "cloud-ride", "broom" -> 4500L
+        else -> 3000L + rng.nextInt(2000)
     }
 
     private fun toast(msg: String) {
@@ -444,87 +464,6 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                     updateBadge()
                 }
             }
-        }
-    }
-
-    private fun handleFeed() {
-        PetClient.mutateAsync(activity.applicationContext, "feed") { st ->
-            post {
-                if (disposed) return@post
-                state = st
-                updateBadge()
-                if (st.fed) {
-                    showStage("done", 2400L)
-                    scheduleWander(2600L)
-                    toast("Pet đã ăn no! ♥ +${PetProtocol.FEED_AFFECTION}")
-                } else {
-                    val mins = ((st.nextFeedInMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                    showStage("thinking", 2600L)
-                    scheduleWander(2800L)
-                    toast("Pet chưa đói — thử lại sau $mins phút")
-                }
-            }
-        }
-    }
-
-    private fun handlePerform() {
-        showStage("action", 9000L)
-        scheduleWander(9400L)
-    }
-
-    private fun handleNextMascot() {
-        val next = MascotCatalog.next(catalog, state.mascot)
-        val extras = Bundle().apply { putString(PetProtocol.KEY_MASCOT, next.id) }
-        PetClient.mutateAsync(activity.applicationContext, "set", null, extras) { st ->
-            post {
-                if (disposed) return@post
-                state = st
-                loadMascot(next.id)
-                toast("Đã đổi linh vật: ${next.sparkle} ${next.name}")
-            }
-        }
-    }
-
-    private fun handleHide() {
-        val extras = Bundle().apply { putBoolean(PetProtocol.KEY_ENABLED, false) }
-        PetClient.mutateAsync(activity.applicationContext, "set", null, extras) { st ->
-            post {
-                if (disposed) return@post
-                state = st
-                toast("Đã ẩn pet. Bật lại trong ZaloPet rồi khởi động lại Zalo.")
-                PetController.hideForSession(activity)
-            }
-        }
-    }
-
-    private fun openMenu() {
-        if (disposed || activity.isFinishing) return
-        val title = "ZaloPet • ${mascot?.name ?: state.mascot}"
-        val items = arrayOf(
-            "🍱 Cho ăn",
-            "💖 Vuốt ve",
-            "🎬 Biểu diễn",
-            "🔄 Đổi linh vật",
-            "⚙️ Mở cài đặt ZaloPet",
-            "🙈 Ẩn pet (phiên này)"
-        )
-        try {
-            AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setItems(items) { _, which ->
-                    when (which) {
-                        0 -> handleFeed()
-                        1 -> handlePet()
-                        2 -> handlePerform()
-                        3 -> handleNextMascot()
-                        4 -> openSettingsApp()
-                        5 -> handleHide()
-                    }
-                }
-                .setNegativeButton("Đóng", null)
-                .show()
-        } catch (t: Throwable) {
-            PetLog.w("menu failed", t)
         }
     }
 
@@ -618,7 +557,7 @@ class PetHost(private val activity: Activity, initial: PetState) : FrameLayout(a
                     performClick()
                     if (secondTapDown) {
                         lastTapUpMs = 0L
-                        PetLog.i("double-tap: opening ZaloPet")
+                        PetLog.i("double-tap: petting (+1 affection)")
                         openSettingsApp()
                     } else {
                         lastTapUpMs = SystemClock.uptimeMillis()

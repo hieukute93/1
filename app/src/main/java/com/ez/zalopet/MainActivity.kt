@@ -15,6 +15,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -48,7 +49,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statsView: TextView
     private lateinit var sizeLabel: TextView
     private lateinit var enabledSwitch: Switch
-    private lateinit var holdOpenSwitch: Switch
     private lateinit var sizeSeek: SeekBar
     private lateinit var grid: GridLayout
     private lateinit var logView: TextView
@@ -124,24 +124,31 @@ class MainActivity : AppCompatActivity() {
             setMargins(dp(8), dp(8), dp(8), dp(8))
         })
 
-        // Stage test buttons
-        val stageRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // Stage test chips: all 48 sticker states, horizontally scrollable + random pick
+        val stageScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             setPadding(0, dp(8), 0, 0)
         }
-        root.addView(stageRow)
-        val stages = listOf(
-            "idle" to "Đứng",
-            "typing" to "Gõ",
-            "thinking" to "Nghĩ",
-            "done" to "Xong",
-            "pet" to "Vuốt",
-            "action" to "Gag"
-        )
-        for ((stage, label) in stages) {
-            val b = smallButton(label)
+        root.addView(stageScroll)
+        val stageRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        stageScroll.addView(stageRow)
+        val randomChip = smallButton("🎲 Ngẫu nhiên")
+        randomChip.setOnClickListener {
+            val pool = PetProtocol.STAGES.filter { it != previewStage }
+            showPreviewStage(pool.random())
+        }
+        stageRow.addView(randomChip, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+        ).apply { setMargins(dp(2), 0, dp(2), 0) })
+        for (stage in PetProtocol.STAGES) {
+            val b = smallButton(stage)
             b.setOnClickListener { showPreviewStage(stage) }
-            stageRow.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            stageRow.addView(b, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+            ).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
@@ -198,20 +205,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(enabledSwitch)
-
-        // Long-press pet inside Zalo -> open the ZaloPet app instead of the menu (toggle)
-        holdOpenSwitch = Switch(this).apply {
-            text = "Giữ lâu để mở app ZaloPet (tắt = menu tương tác)"
-            textSize = 15f
-            setTextColor(textColor)
-            setPadding(0, dp(4), 0, 0)
-            setOnCheckedChangeListener { _, checked ->
-                PetStore.apply(PetStore.prefs(this@MainActivity), Bundle().apply {
-                    putBoolean(PetProtocol.KEY_HOLD_TO_OPEN, checked)
-                })
-            }
-        }
-        root.addView(holdOpenSwitch)
 
         // Apply to Zalo / force-stop and reopen Zalo
         val zaloCol = LinearLayout(this).apply {
@@ -328,8 +321,8 @@ class MainActivity : AppCompatActivity() {
                 append("Cách dùng\n")
                 append("• Root: cài LSPosed/Vector, bật module ZaloPet, chọn phạm vi Zalo (com.zing.zalo).\n")
                 append("• Không root: dùng LSPatch/NPatch (manager mode, signature bypass Lv3) hoặc Morphe rồi chọn Zalo.\n")
-                append("• Trong Zalo: pet tự diễn các động tác (gõ, nghĩ, xong, vuốt, gag) và phản ứng khi bạn gõ/gửi tin.\n")
-                append("• Chạm pet = vuốt ve (rồi pet tự đi sang chỗ khác); nhấn đôi = mở app ZaloPet; nhấn giữ = menu tương tác (hoặc mở app nếu bật tùy chọn); kéo = dời chỗ.\n")
+                append("• Trong Zalo: pet tự diễn 48 biểu tượng/động tác (gõ, nghĩ, giận, bay, chạy, ngủ…) và tự đi sang chỗ khác sau mỗi lần đổi biểu cảm.\n")
+                append("• Chạm 1 lần = đổi sang biểu tượng ngẫu nhiên; chạm 2 lần = vuốt ve (+♥); giữ = mở app ZaloPet; kéo = dời chỗ.\n")
                 append("• Pet tự phản ứng khi bạn gõ chữ trong Zalo (typing) và khi gửi tin (done).\n")
                 append("• Linh vật & chuyển động: KuroLab (chỉ dùng cá nhân, không phân phối lại sticker).")
             }
@@ -370,14 +363,6 @@ class MainActivity : AppCompatActivity() {
         enabledSwitch.setOnCheckedChangeListener { _, checked ->
             PetStore.apply(PetStore.prefs(this), Bundle().apply {
                 putBoolean(PetProtocol.KEY_ENABLED, checked)
-            })
-        }
-
-        holdOpenSwitch.setOnCheckedChangeListener(null)
-        holdOpenSwitch.isChecked = snap.getBoolean(PetProtocol.KEY_HOLD_TO_OPEN, false)
-        holdOpenSwitch.setOnCheckedChangeListener { _, checked ->
-            PetStore.apply(PetStore.prefs(this), Bundle().apply {
-                putBoolean(PetProtocol.KEY_HOLD_TO_OPEN, checked)
             })
         }
 
