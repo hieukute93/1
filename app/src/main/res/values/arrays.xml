@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        com.zing.zalo: where the pet UI is injected.
+        com.ez.zalopet: lets the module hook its own MainActivity.isModuleActive()
+        so the app can show "Module đang hoạt động trong Zalo".
+    -->
+    <string-array name="xposed_scope">
+        <item>com.zing.zalo</item>
+        <item>com.ez.zalopet</item>
+    </string-array>
+</resources>

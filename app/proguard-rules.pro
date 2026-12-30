@@ -1,0 +1,4 @@
+-keep class com.ez.zalopet.xposed.** { *; }
+-keep class com.ez.zalopet.shared.** { *; }
+-keep class com.ez.zalopet.PetConfigProvider { *; }
+-keep class com.ez.zalopet.MainActivity { public boolean isModuleActive(); }
